@@ -28,6 +28,16 @@ class PlayState extends Phaser.State {
         // Keep track of current barrage
         this.barrage = new Barrage();
 
+        // Per-run orbital upgrades state
+        this.upgrades = {
+            barrierWidth: config.BARRIER_WIDTH,
+            boomScale: 2.5,
+            transportRate: config.RATE_LAUNCH_TRANSPORT,
+        };
+        this.nextUpgradeScore = config.UPGRADE_SCORE_INTERVAL;
+        this.upgradeModalActive = false;
+        this.upgradeModal = new UpgradeModal(this);
+
         this.timeToNextBarrage = config.MAX_TIME_BETWEEN_BARRAGE;
 
         this.barrageFunctions = [
@@ -92,7 +102,7 @@ class PlayState extends Phaser.State {
             this.game.time.events.add(2000, this.fireBarrage.bind(this), this);
         }, this);
         this.game.time.events.add(13300, () => {
-            this.game.time.events.loop(config.RATE_LAUNCH_TRANSPORT, this.launchTransport, this);
+            this.scheduleNextTransport();
         }, this);
 
     }
@@ -113,6 +123,9 @@ class PlayState extends Phaser.State {
     }
 
     shutdown() {
+        if (this.upgradeModal) {
+            this.upgradeModal.close();
+        }
         // _.forEach(this.sounds, sound => sound.stop());
     }
 
@@ -142,6 +155,7 @@ class PlayState extends Phaser.State {
             transportsEscaped   : 0,
             transportsDestroyed : 0,
             celestialsDestroyed : 0,
+            pointsSpent         : 0,
             earthHP             : config.EARTH_HP,
             difficulty          : config.DIFFICULTY,
         };
@@ -461,7 +475,22 @@ class PlayState extends Phaser.State {
         barrier.body.immovable = true;
         barrier.data.direction = new Phaser.Point();
 
+        this.barrierArc = this.game.add.graphics(this.game.world.centerX, this.game.world.centerY);
+
         return barrier;
+    }
+
+    drawBarrierArc() {
+        if (!this.barrierArc) return;
+        this.barrierArc.clear();
+
+        const width = this.upgrades ? this.upgrades.barrierWidth : config.BARRIER_WIDTH;
+        if (width <= config.BARRIER_WIDTH) return;
+
+        const halfAngle = 2 * Math.asin(Math.min(1, width / 2));
+        const radius = this.actors.barrier.width / 2 - 4;
+        this.barrierArc.lineStyle(8, 0x38bdf8, 0.85);
+        this.barrierArc.arc(0, 0, radius, -Math.PI / 2 - halfAngle, -Math.PI / 2 + halfAngle, false);
     }
 
     createPerfectNote(x=this.game.world.centerX, y=this.game.world.centerY) {
@@ -514,8 +543,12 @@ class PlayState extends Phaser.State {
         this.game.physics.arcade.collide(this.actors.earth, this.actors.comets, this.cometStrike, null, this);
     }
 
+    getScore() {
+        return Math.max(0, (this.stats.transportsLaunched * 1000) - this.stats.pointsSpent);
+    }
+
     updateScoreBar() {
-        this.actors.scorebar.text = ''+(this.stats.transportsLaunched * 1000);
+        this.actors.scorebar.text = '' + this.getScore();
     }
 
     updateControls() {
@@ -529,6 +562,9 @@ class PlayState extends Phaser.State {
     updateBarrierRotation(angle, x, y) {
         this.actors.barrier.rotation = angle;
         this.actors.barrier.data.direction.set(x, y).normalize();
+        if (this.barrierArc) {
+            this.barrierArc.rotation = angle;
+        }
     }
 
     updateTouchControls() {
@@ -728,7 +764,13 @@ class PlayState extends Phaser.State {
 
         const distance = barPoint.distance(celPoint);
 
-        return distance < config.BARRIER_WIDTH;
+        return distance < this.upgrades.barrierWidth;
+    }
+
+    scheduleNextTransport() {
+        if (!this.isAlive()) return;
+        this.launchTransport();
+        this.game.time.events.add(this.upgrades.transportRate, this.scheduleNextTransport, this);
     }
 
     playMusic() {
@@ -752,6 +794,13 @@ class PlayState extends Phaser.State {
                     true
                 );
             this.stats.transportsLaunched += 1;
+
+            const currentScore = this.getScore();
+            if (currentScore >= this.nextUpgradeScore) {
+                this.nextUpgradeScore += config.UPGRADE_SCORE_INTERVAL;
+                this.updateScoreBar();
+                this.upgradeModal.open();
+            }
 
             transport.anchor.set(0.5, 0.5);
             transport.bringToTop();
@@ -802,6 +851,8 @@ class PlayState extends Phaser.State {
     }
 
     fireBarrage() {
+        if (!this.isAlive()) return;
+
         // get random barrage function
         let barrageFunc = this.barrageFunctions[this.between(0, this.barrageFunctions.length - 1)];
         let barrageDuration;
@@ -845,7 +896,7 @@ class PlayState extends Phaser.State {
     }
 
     fireMissile({ position }) {
-        if (this.isAlive()) {
+        if (this.isAlive() && !this.upgradeModalActive) {
             const { x, y } = position;
 
             const target = this.createTarget(x, y);
@@ -906,11 +957,14 @@ class PlayState extends Phaser.State {
                 0,
                 true
             );
+        const boomScale = this.upgrades.boomScale;
+        const boomRadiusMult = 2.1 * (boomScale / 2.5);
+
         const boomBodyTween = this.game.add
             .tween(boom.body)
             .to(
                 {
-                    radius: boom.body.radius * 2.1,
+                    radius: boom.body.radius * boomRadiusMult,
                 },
                 tweenDur,
                 Phaser.Easing.Cubic.InOut,
@@ -923,8 +977,8 @@ class PlayState extends Phaser.State {
             .tween(boom.scale)
             .to(
                 {
-                    x: 2.5,
-                    y: 2.5,
+                    x: boomScale,
+                    y: boomScale,
                 },
                 tweenDur,
                 Phaser.Easing.Cubic.InOut,
@@ -993,6 +1047,57 @@ class PlayState extends Phaser.State {
     setEarthDamageSprite(index) {
         const animation = this.actors.earth.animations.getAnimation('burn');
         animation.frame = index;
+    }
+
+    applyUpgrade(upgradeId, cost=0) {
+        this.sounds.ButtonTap.play();
+        if (cost > 0) {
+            this.stats.pointsSpent += cost;
+            this.updateScoreBar();
+        }
+        switch (upgradeId) {
+            case 'barrier':
+                this.upgrades.barrierWidth = Math.min(
+                    this.upgrades.barrierWidth + config.UPGRADE_BARRIER_STEP,
+                    config.UPGRADE_BARRIER_MAX
+                );
+                this.drawBarrierArc();
+                break;
+            case 'blast':
+                this.upgrades.boomScale = Math.min(
+                    this.upgrades.boomScale + config.UPGRADE_BOOM_STEP,
+                    config.UPGRADE_BOOM_MAX
+                );
+                break;
+            case 'shuttle':
+                this.upgrades.transportRate = Math.max(
+                    Math.round(this.upgrades.transportRate * config.UPGRADE_TRANSPORT_MULTIPLIER),
+                    config.UPGRADE_TRANSPORT_MIN_RATE
+                );
+                break;
+            case 'repair':
+                this.repairEarth(config.UPGRADE_REPAIR_AMOUNT);
+                break;
+        }
+        console.log('[play] applied upgrade:', upgradeId, this.upgrades);
+    }
+
+    repairEarth(amount) {
+        this.stats.earthHP = Math.min(this.stats.earthHP + amount, config.EARTH_HP);
+        const healthPct = this.stats.earthHP / config.EARTH_HP;
+        this.healthFilling.width = 380 * healthPct;
+
+        const frameTotal = this.actors.earth.animations.getAnimation('burn').frameTotal - 1;
+        const spriteIndex = Math.min(
+            Math.floor((config.EARTH_HP - this.stats.earthHP) / (config.EARTH_HP / frameTotal)),
+            9
+        );
+        this.setEarthDamageSprite(spriteIndex);
+
+        if (healthPct > 0.25 && this.actors.earth.data.sirenPlaying) {
+            this.actors.earth.data.sirenPlaying = false;
+            this.sounds.Siren.stop();
+        }
     }
 
     blowUpEarth() {
@@ -1073,6 +1178,9 @@ class PlayState extends Phaser.State {
         this.actors.earth.body.setCircle(0);
         this.actors.barrier.body.setCircle(0);
         this.actors.barrier.visible = false;
+        if (this.barrierArc) {
+            this.barrierArc.visible = false;
+        }
 
         const quant2 = 16*16;
         // second boom
