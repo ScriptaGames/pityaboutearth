@@ -155,6 +155,7 @@ class PlayState extends Phaser.State {
             transportsEscaped   : 0,
             transportsDestroyed : 0,
             celestialsDestroyed : 0,
+            pointsSpent         : 0,
             earthHP             : config.EARTH_HP,
             difficulty          : config.DIFFICULTY,
         };
@@ -542,8 +543,12 @@ class PlayState extends Phaser.State {
         this.game.physics.arcade.collide(this.actors.earth, this.actors.comets, this.cometStrike, null, this);
     }
 
+    getScore() {
+        return Math.max(0, (this.stats.transportsLaunched * 1000) - this.stats.pointsSpent);
+    }
+
     updateScoreBar() {
-        this.actors.scorebar.text = ''+(this.stats.transportsLaunched * 1000);
+        this.actors.scorebar.text = '' + this.getScore();
     }
 
     updateControls() {
@@ -790,7 +795,7 @@ class PlayState extends Phaser.State {
                 );
             this.stats.transportsLaunched += 1;
 
-            const currentScore = this.stats.transportsLaunched * 1000;
+            const currentScore = this.getScore();
             if (currentScore >= this.nextUpgradeScore) {
                 this.nextUpgradeScore += config.UPGRADE_SCORE_INTERVAL;
                 this.updateScoreBar();
@@ -1044,8 +1049,12 @@ class PlayState extends Phaser.State {
         animation.frame = index;
     }
 
-    applyUpgrade(upgradeId) {
+    applyUpgrade(upgradeId, cost=0) {
         this.sounds.ButtonTap.play();
+        if (cost > 0) {
+            this.stats.pointsSpent += cost;
+            this.updateScoreBar();
+        }
         switch (upgradeId) {
             case 'barrier':
                 this.upgrades.barrierWidth = Math.min(

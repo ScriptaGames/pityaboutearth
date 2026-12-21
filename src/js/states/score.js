@@ -21,7 +21,7 @@ class ScoreState extends Phaser.State {
 
         this.fontSet = `! "#$%^'()* +,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_abcdefghijklmnopqrstuvwxyz{|}~`;
 
-        const score = this.stats.transportsLaunched * 1000;
+        const score = Math.max(0, (this.stats.transportsLaunched * 1000) - (this.stats.pointsSpent || 0));
         const hiscore = JSON.parse(localStorage.hiscore || '0');
 
         localStorage.hiscore = Math.max(hiscore, score);

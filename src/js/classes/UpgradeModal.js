@@ -19,46 +19,51 @@ class UpgradeModal {
      */
     getAvailableUpgrades() {
         const state = this.playState;
+        const currentScore = state.getScore();
         const upgrades = [];
 
-        if (state.upgrades.barrierWidth < config.UPGRADE_BARRIER_MAX) {
+        if (state.upgrades.barrierWidth < config.UPGRADE_BARRIER_MAX && currentScore >= config.UPGRADE_BARRIER_COST) {
             upgrades.push({
                 id: 'barrier',
                 title: 'WIDER BARRIER',
                 subtitle: '+18% Arc Coverage',
+                cost: config.UPGRADE_BARRIER_COST,
                 color: 0x38bdf8,
                 iconKey: 'barrier',
                 iconScale: 0.42,
             });
         }
 
-        if (state.upgrades.boomScale < config.UPGRADE_BOOM_MAX) {
+        if (state.upgrades.boomScale < config.UPGRADE_BOOM_MAX && currentScore >= config.UPGRADE_BOOM_COST) {
             upgrades.push({
                 id: 'blast',
                 title: 'LARGER BLAST',
                 subtitle: '+14% Missile Radius',
+                cost: config.UPGRADE_BOOM_COST,
                 color: 0xf97316,
                 iconKey: 'missile-boom',
                 iconScale: 1.1,
             });
         }
 
-        if (state.upgrades.transportRate > config.UPGRADE_TRANSPORT_MIN_RATE) {
+        if (state.upgrades.transportRate > config.UPGRADE_TRANSPORT_MIN_RATE && currentScore >= config.UPGRADE_TRANSPORT_COST) {
             upgrades.push({
                 id: 'shuttle',
                 title: 'FASTER SHUTTLES',
                 subtitle: '+10% Launch Speed',
+                cost: config.UPGRADE_TRANSPORT_COST,
                 color: 0x4ade80,
                 iconKey: 'transport-sheet',
                 iconScale: 0.85,
             });
         }
 
-        if (state.stats.earthHP < config.EARTH_HP) {
+        if (state.stats.earthHP < config.EARTH_HP && currentScore >= config.UPGRADE_REPAIR_COST) {
             upgrades.push({
                 id: 'repair',
                 title: 'ORBITAL REPAIR',
                 subtitle: `+${config.UPGRADE_REPAIR_AMOUNT} Earth HP`,
+                cost: config.UPGRADE_REPAIR_COST,
                 color: 0x60a5fa,
                 iconKey: 'earth-small',
                 iconScale: 1.6,
@@ -108,9 +113,9 @@ class UpgradeModal {
         const subPrompt = this.game.add.text(
             cx,
             cy - 245,
-            'Choose an upgrade to deploy (Click or press 1-3)',
+            `Score: ${this.playState.getScore()}  |  Click or press 1-${choices.length} (ESC to skip)`,
             {
-                font: 'bold 30px monospace',
+                font: 'bold 28px monospace',
                 fill: '#cbd5e1',
                 align: 'center',
             },
@@ -180,7 +185,7 @@ class UpgradeModal {
 
         const subtitle = this.game.add.text(
             x,
-            y + 125,
+            y + 110,
             upgrade.subtitle,
             {
                 font: '24px monospace',
@@ -192,6 +197,19 @@ class UpgradeModal {
             this.group
         );
         subtitle.anchor.set(0.5, 0.5);
+
+        const costLabel = this.game.add.text(
+            x,
+            y + 165,
+            `-${upgrade.cost} PTS`,
+            {
+                font: 'bold 24px monospace',
+                fill: '#fbbf24',
+                align: 'center',
+            },
+            this.group
+        );
+        costLabel.anchor.set(0.5, 0.5);
 
         this.cards.push({
             upgrade,
@@ -213,6 +231,11 @@ class UpgradeModal {
     handleKeyDown(event) {
         if (!this.isOpen) return;
 
+        if (event.key === 'Escape') {
+            this.close();
+            return;
+        }
+
         const idx = parseInt(event.key, 10) - 1;
         if (idx >= 0 && idx < this.cards.length) {
             this.selectUpgrade(this.cards[idx].upgrade);
@@ -220,7 +243,7 @@ class UpgradeModal {
     }
 
     selectUpgrade(upgrade) {
-        this.playState.applyUpgrade(upgrade.id);
+        this.playState.applyUpgrade(upgrade.id, upgrade.cost);
         this.close();
     }
 
