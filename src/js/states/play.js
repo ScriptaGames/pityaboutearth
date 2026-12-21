@@ -27,6 +27,16 @@ class PlayState extends Phaser.State {
 
         // Keep track of current barrage
         this.barrage = new Barrage();
+        this.barrageCount = 0;
+
+        // Per-run orbital upgrades state
+        this.upgrades = {
+            barrierWidth: config.BARRIER_WIDTH,
+            boomScale: 2.5,
+            transportRate: config.RATE_LAUNCH_TRANSPORT,
+        };
+        this.upgradeModalActive = false;
+        this.upgradeModal = new UpgradeModal(this);
 
         this.timeToNextBarrage = config.MAX_TIME_BETWEEN_BARRAGE;
 
@@ -92,7 +102,7 @@ class PlayState extends Phaser.State {
             this.game.time.events.add(2000, this.fireBarrage.bind(this), this);
         }, this);
         this.game.time.events.add(13300, () => {
-            this.game.time.events.loop(config.RATE_LAUNCH_TRANSPORT, this.launchTransport, this);
+            this.scheduleNextTransport();
         }, this);
 
     }
@@ -113,6 +123,9 @@ class PlayState extends Phaser.State {
     }
 
     shutdown() {
+        if (this.upgradeModal) {
+            this.upgradeModal.close();
+        }
         // _.forEach(this.sounds, sound => sound.stop());
     }
 
@@ -728,7 +741,13 @@ class PlayState extends Phaser.State {
 
         const distance = barPoint.distance(celPoint);
 
-        return distance < config.BARRIER_WIDTH;
+        return distance < this.upgrades.barrierWidth;
+    }
+
+    scheduleNextTransport() {
+        if (!this.isAlive()) return;
+        this.launchTransport();
+        this.game.time.events.add(this.upgrades.transportRate, this.scheduleNextTransport, this);
     }
 
     playMusic() {
@@ -802,6 +821,13 @@ class PlayState extends Phaser.State {
     }
 
     fireBarrage() {
+        if (!this.isAlive()) return;
+
+        if (this.barrageCount > 0 && this.barrageCount % config.UPGRADE_BARRAGE_INTERVAL === 0) {
+            this.upgradeModal.open();
+        }
+        this.barrageCount += 1;
+
         // get random barrage function
         let barrageFunc = this.barrageFunctions[this.between(0, this.barrageFunctions.length - 1)];
         let barrageDuration;
@@ -845,7 +871,7 @@ class PlayState extends Phaser.State {
     }
 
     fireMissile({ position }) {
-        if (this.isAlive()) {
+        if (this.isAlive() && !this.upgradeModalActive) {
             const { x, y } = position;
 
             const target = this.createTarget(x, y);
@@ -906,11 +932,14 @@ class PlayState extends Phaser.State {
                 0,
                 true
             );
+        const boomScale = this.upgrades.boomScale;
+        const boomRadiusMult = 2.1 * (boomScale / 2.5);
+
         const boomBodyTween = this.game.add
             .tween(boom.body)
             .to(
                 {
-                    radius: boom.body.radius * 2.1,
+                    radius: boom.body.radius * boomRadiusMult,
                 },
                 tweenDur,
                 Phaser.Easing.Cubic.InOut,
@@ -923,8 +952,8 @@ class PlayState extends Phaser.State {
             .tween(boom.scale)
             .to(
                 {
-                    x: 2.5,
-                    y: 2.5,
+                    x: boomScale,
+                    y: boomScale,
                 },
                 tweenDur,
                 Phaser.Easing.Cubic.InOut,
@@ -993,6 +1022,52 @@ class PlayState extends Phaser.State {
     setEarthDamageSprite(index) {
         const animation = this.actors.earth.animations.getAnimation('burn');
         animation.frame = index;
+    }
+
+    applyUpgrade(upgradeId) {
+        this.sounds.ButtonTap.play();
+        switch (upgradeId) {
+            case 'barrier':
+                this.upgrades.barrierWidth = Math.min(
+                    this.upgrades.barrierWidth + config.UPGRADE_BARRIER_STEP,
+                    config.UPGRADE_BARRIER_MAX
+                );
+                break;
+            case 'blast':
+                this.upgrades.boomScale = Math.min(
+                    this.upgrades.boomScale + config.UPGRADE_BOOM_STEP,
+                    config.UPGRADE_BOOM_MAX
+                );
+                break;
+            case 'shuttle':
+                this.upgrades.transportRate = Math.max(
+                    Math.round(this.upgrades.transportRate * config.UPGRADE_TRANSPORT_MULTIPLIER),
+                    config.UPGRADE_TRANSPORT_MIN_RATE
+                );
+                break;
+            case 'repair':
+                this.repairEarth(config.UPGRADE_REPAIR_AMOUNT);
+                break;
+        }
+        console.log('[play] applied upgrade:', upgradeId, this.upgrades);
+    }
+
+    repairEarth(amount) {
+        this.stats.earthHP = Math.min(this.stats.earthHP + amount, config.EARTH_HP);
+        const healthPct = this.stats.earthHP / config.EARTH_HP;
+        this.healthFilling.width = 380 * healthPct;
+
+        const frameTotal = this.actors.earth.animations.getAnimation('burn').frameTotal - 1;
+        const spriteIndex = Math.min(
+            Math.floor((config.EARTH_HP - this.stats.earthHP) / (config.EARTH_HP / frameTotal)),
+            9
+        );
+        this.setEarthDamageSprite(spriteIndex);
+
+        if (healthPct > 0.25 && this.actors.earth.data.sirenPlaying) {
+            this.actors.earth.data.sirenPlaying = false;
+            this.sounds.Siren.stop();
+        }
     }
 
     blowUpEarth() {
