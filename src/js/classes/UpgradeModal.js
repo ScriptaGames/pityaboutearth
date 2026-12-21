@@ -25,7 +25,7 @@ class UpgradeModal {
             upgrades.push({
                 id: 'barrier',
                 title: 'WIDER BARRIER',
-                subtitle: '+28% Arc Coverage',
+                subtitle: '+18% Arc Coverage',
                 color: 0x38bdf8,
                 iconKey: 'barrier',
                 iconScale: 0.42,
@@ -36,7 +36,7 @@ class UpgradeModal {
             upgrades.push({
                 id: 'blast',
                 title: 'LARGER BLAST',
-                subtitle: '+20% Missile Radius',
+                subtitle: '+14% Missile Radius',
                 color: 0xf97316,
                 iconKey: 'missile-boom',
                 iconScale: 1.1,
@@ -47,7 +47,7 @@ class UpgradeModal {
             upgrades.push({
                 id: 'shuttle',
                 title: 'FASTER SHUTTLES',
-                subtitle: '+15% Launch Speed',
+                subtitle: '+10% Launch Speed',
                 color: 0x4ade80,
                 iconKey: 'transport-sheet',
                 iconScale: 0.85,
